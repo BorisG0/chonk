@@ -1,5 +1,5 @@
 import type { Breed } from "./dog";
-import { FOOD, type FoodKind } from "./food";
+import { FOOD, KINDS, type FoodKind } from "./food";
 
 interface Saved {
   breed: number;
@@ -8,12 +8,17 @@ interface Saved {
   pops: number;
 }
 
+const noFood = () => Object.fromEntries(KINDS.map((k) => [k, 0])) as Record<FoodKind, number>;
+
 /** Which dog is being fed, how full it is, and the running totals. `saved` is an earlier `serialize()` result. */
 export class Feeding {
-  private state: Saved = { breed: 0, points: 0, eaten: { apple: 0, donut: 0, meat: 0 }, pops: 0 };
+  private state: Saved = { breed: 0, points: 0, eaten: noFood(), pops: 0 };
 
   constructor(private breeds: Breed[], saved: string | null = null) {
-    if (saved) this.state = JSON.parse(saved);
+    if (!saved) return;
+    this.state = JSON.parse(saved);
+    // Foods may have been added since. Ones that were removed still count towards the total.
+    this.state.eaten = { ...noFood(), ...this.state.eaten };
   }
 
   serialize(): string {

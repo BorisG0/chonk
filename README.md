@@ -1,6 +1,6 @@
 # chonk
 
-A mind-off game: drag food to a skinny dog until it is so fat that it pops into confetti. You can't lose.
+A mind-off game: click food, or drag it, to feed a skinny dog until it is so fat that it pops into confetti. You can't lose.
 
 Stats and the current dog are kept in the browser's localStorage. There is no backend, and the graphics and sounds are all made in code.
 

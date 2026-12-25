@@ -7,6 +7,9 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: non
 .main { width: 210px; }
 .stat strong { font-size: 24px; line-height: 1.2; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .label { font-size: 13px; white-space: nowrap; }
+.food { display: grid; grid-template-columns: auto auto; column-gap: 16px; align-content: start; }
+#foods { grid-area: 1 / 2 / 3; display: grid; grid-template-columns: repeat(4, auto); gap: 4px 10px; font-size: 13px; font-variant-numeric: tabular-nums; }
+#foods div { display: flex; align-items: center; gap: 4px; }
 .bar { height: 8px; border-radius: 4px; background: #ecdcc8; overflow: hidden; margin: 2px 0 4px; }
 .bar i { display: block; height: 100%; width: 0; background: #e8505b; border-radius: 4px; }
 button { font: inherit; color: inherit; border: 0; cursor: pointer; }
@@ -18,5 +21,5 @@ button:focus-visible { outline: 3px solid #3a2430; outline-offset: 3px; }
   .stat strong { font-size: 19px; }
   #dogName { font-size: 15px; line-height: 23px; }
   .label { font-size: 12px; }
-  #foods { display: none; }
 }
+@media (max-width: 720px) { .food { display: flex; } #foods { display: none; } }

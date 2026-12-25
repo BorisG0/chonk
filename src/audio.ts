@@ -62,6 +62,11 @@ export const sfx = {
     for (let i = 0; i < 3; i++) noise(0.09, (1500 - i * 200) * p, 1.6, i * 0.14);
     tone("sine", [320 * p, 130 * p, 260 * p], 0.2, 0.5, 0.46);
   },
+  slurp() {
+    for (let i = 0; i < 5; i++) noise(0.1, 700 + i * 330, 1.5, i * 0.065);
+    tone("sine", [240, 620], 0.34, 0.14);
+    tone("sine", [300, 130, 240], 0.18, 0.5, 0.42);
+  },
   /** Two barks, deeper for bigger dogs. Pugs snort instead. */
   yip(pitch: number, snorts = false) {
     if (snorts) {

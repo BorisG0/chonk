@@ -1,7 +1,7 @@
 import { setMuted, sfx, unlockAudio } from "./audio";
 import { BREEDS, drawDog, shape } from "./dog";
 import { Feeding } from "./feeding";
-import { drawFood, FOOD, KINDS, type FoodKind } from "./food";
+import { drawFood, FOOD, foodIcon, KINDS, type FoodKind } from "./food";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>("game");
@@ -15,7 +15,11 @@ interface Food {
   x: number; y: number;
   homeX: number; homeY: number; // where it goes back to if it can't be eaten
   held: number | null; // pointer id
+  grabX: number; grabY: number; // where the pointer went down
+  offX: number; offY: number; // from the pointer to the food at that moment
+  moved: number; // furthest the pointer got from there
   flying: number; // 0 = no, otherwise progress towards the mouth
+  flight: number; // seconds the trip to the mouth takes
   age: number;
 }
 interface Bit {
@@ -80,7 +84,7 @@ function nearWeight(x: number, y: number) {
 const blocked = (x: number, y: number) => nearDog(x, y) || nearWeight(x, y);
 
 function newFood(): Food {
-  return { kind: KINDS[Math.floor(Math.random() * KINDS.length)]!, x: 0, y: 0, homeX: 0, homeY: 0, held: null, flying: 0, age: 0 };
+  return { kind: KINDS[Math.floor(Math.random() * KINDS.length)]!, x: 0, y: 0, homeX: 0, homeY: 0, held: null, grabX: 0, grabY: 0, offX: 0, offY: 0, moved: 0, flying: 0, flight: 0, age: 0 };
 }
 
 function place(f: Food) {
@@ -108,45 +112,61 @@ function mouthAt() {
 }
 
 // ---------- input ----------
-canvas.addEventListener("pointerdown", (e) => {
-  let hit: Food | null = null, best = 52;
+const GRAB = 75; // generous, so you never have to aim
+const TAP = 12; // moving less than this counts as a click
+
+/** The closest food within reach. */
+function foodAt(x: number, y: number) {
+  let hit: Food | undefined, best = GRAB;
   for (const f of foods) {
-    const d = Math.hypot(f.x - e.clientX, f.y - e.clientY);
+    const d = Math.hypot(f.x - x, f.y - y);
     if (f.held === null && !f.flying && d < best) { best = d; hit = f; }
   }
+  return hit;
+}
+
+/** Food keeps its distance to the pointer at first, then slides under it. */
+function follow(f: Food, e: PointerEvent) {
+  f.moved = Math.max(f.moved, Math.hypot(e.clientX - f.grabX, e.clientY - f.grabY));
+  const slack = Math.max(0, 1 - f.moved / 80);
+  f.x = clamp(e.clientX + f.offX * slack, 10, W - 10);
+  f.y = clamp(e.clientY + f.offY * slack, 10, H - 10);
+}
+
+canvas.addEventListener("pointerdown", (e) => {
+  const hit = foodAt(e.clientX, e.clientY);
   if (!hit) return;
   hit.held = e.pointerId;
   hit.homeX = hit.x;
   hit.homeY = hit.y;
-  hit.x = e.clientX;
-  hit.y = e.clientY;
+  hit.grabX = e.clientX;
+  hit.grabY = e.clientY;
+  hit.offX = hit.x - e.clientX;
+  hit.offY = hit.y - e.clientY;
+  hit.moved = 0;
   sfx.pick();
 });
 addEventListener("pointermove", (e) => {
   const f = foods.find((f) => f.held === e.pointerId);
   if (!f) {
-    if (e.pointerType === "mouse") {
-      const over = foods.some((f) => !f.flying && Math.hypot(f.x - e.clientX, f.y - e.clientY) < 52);
-      canvas.style.cursor = over ? "grab" : "";
-    }
+    if (e.pointerType === "mouse") canvas.style.cursor = foodAt(e.clientX, e.clientY) ? "pointer" : "";
     return;
   }
   canvas.style.cursor = "grabbing";
-  f.x = clamp(e.clientX, 10, W - 10);
-  f.y = clamp(e.clientY, 10, H - 10);
+  follow(f, e);
   const m = mouthAt();
   if (phase === "eat" && Math.hypot(f.x - m.x, f.y - m.y) < 34 * S + 14) feed(f);
 });
 function release(e: PointerEvent) {
   const f = foods.find((f) => f.held === e.pointerId);
   if (!f) return;
-  if (e.type === "pointerup") {
-    f.x = clamp(e.clientX, 10, W - 10);
-    f.y = clamp(e.clientY, 10, H - 10);
-  }
+  if (e.type === "pointerup") follow(f, e);
   f.held = null;
   canvas.style.cursor = "";
-  if (!nearDog(f.x, f.y)) {
+  if (e.type === "pointerup" && f.moved < TAP) {
+    if (phase === "eat") feed(f);
+    else { f.x = f.homeX; f.y = f.homeY; }
+  } else if (!nearDog(f.x, f.y)) {
     f.y = Math.max(f.y, Math.min(150, H * 0.3)); // never hide food under the stats
   } else if (phase === "eat") feed(f);
   else { f.x = f.homeX; f.y = f.homeY; f.age = 0; }
@@ -154,8 +174,11 @@ function release(e: PointerEvent) {
 addEventListener("pointerup", release);
 addEventListener("pointercancel", release);
 
+/** Sends food to the mouth, wherever it is. */
 function feed(f: Food) {
+  const m = mouthAt();
   f.held = null;
+  f.flight = clamp(Math.hypot(f.x - m.x, f.y - m.y) / 1500, 0.14, 0.42);
   f.flying = 0.001;
   f.homeX = f.x;
   f.homeY = f.y;
@@ -172,7 +195,8 @@ function eat(f: Food) {
   save();
   chew = 0.45;
   squashV += 3.2;
-  sfx.chomp(feeding.fullness);
+  if (FOOD[f.kind].slurp) sfx.slurp();
+  else sfx.chomp(feeding.fullness);
   const m = mouthAt();
   for (let i = 0; i < 10; i++) addBit(m.x, m.y, 170, FOOD[f.kind].crumbs, rand(3, 6), 0.7);
   if (feeding.fullness >= 1 && phase === "eat") setPhase("inflate");
@@ -228,12 +252,19 @@ function nextDog() {
 }
 
 // ---------- stats ----------
+const counts = KINDS.map((kind) => {
+  const n = document.createElement("span");
+  const cell = document.createElement("div");
+  cell.append(foodIcon(kind), n);
+  $("foods").append(cell);
+  return { kind, n };
+});
 const STAGES = ["Skinny", "Healthy-ish", "Chubby", "Chonky", "Mega chonk"];
 function updateHud() {
   const full = phase === "gone" ? 1 : feeding.fullness;
   $("dogName").textContent = breed.name;
   $("eaten").textContent = String(feeding.totalEaten);
-  $("foods").textContent = KINDS.map((k) => `${FOOD[k].icon} ${feeding.eaten[k]}`).join("  ");
+  for (const { kind, n } of counts) n.textContent = String(feeding.eaten[kind]);
   $("pops").textContent = String(feeding.pops);
   $("stage").textContent = full >= 1 ? "Uh oh…" : STAGES[Math.floor(full * STAGES.length)]!;
 }
@@ -270,9 +301,14 @@ function update(dt: number) {
   for (const f of [...foods]) {
     f.age += dt;
     if (!f.flying) continue;
-    f.flying = Math.min(1, f.flying + dt / 0.16);
+    if (phase !== "eat") { // the dog is busy popping: put it down again
+      f.flying = 0;
+      place(f);
+      continue;
+    }
+    f.flying = Math.min(1, f.flying + dt / f.flight);
     f.x = f.homeX + (m.x - f.homeX) * f.flying;
-    f.y = f.homeY + (m.y - f.homeY) * f.flying;
+    f.y = f.homeY + (m.y - f.homeY) * f.flying - Math.sin(f.flying * Math.PI) * f.flight * 330; // tossed in an arc
     if (f.flying >= 1) eat(f);
   }
   for (let i = respawns.length - 1; i >= 0; i--) {
@@ -388,6 +424,7 @@ function draw() {
     }
     c.save();
     c.translate(f.x, f.y + bob);
+    c.rotate(f.flying * f.flight * 12);
     c.scale(k, k);
     drawFood(c, f.kind);
     c.restore();

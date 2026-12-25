@@ -13,24 +13,24 @@ describe("Feeding", () => {
 
   test("food adds weight and is counted", () => {
     const f = new Feeding(breeds);
-    f.feed("apple");
+    f.feed("sushi");
     f.feed("donut");
     expect(f.weight()).toBe(2.5);
-    expect(f.eaten).toEqual({ apple: 1, donut: 1, meat: 0 });
+    expect(f.eaten).toMatchObject({ sushi: 1, donut: 1, pizza: 0 });
     expect(f.totalEaten).toBe(2);
   });
 
   test("never gets more than full", () => {
     const f = new Feeding(breeds);
-    f.feed("meat");
-    f.feed("meat");
+    f.feed("pizza");
+    f.feed("pizza");
     expect(f.fullness).toBe(1);
     expect(f.weight()).toBe(3);
   });
 
   test("popping brings the next dog, then starts over, and keeps the totals", () => {
     const f = new Feeding(breeds);
-    f.feed("meat");
+    f.feed("pizza");
     f.pop();
     expect([f.breed.name, f.fullness, f.pops, f.totalEaten]).toEqual(["Big", 0, 1, 1]);
     f.pop();
@@ -44,6 +44,12 @@ describe("Feeding", () => {
     const again = new Feeding(breeds, f.serialize());
     expect([again.breed.name, again.fullness, again.pops, again.totalEaten]).toEqual(["Big", 0.5, 1, 1]);
   });
+});
+
+test("an old save with foods that no longer exist keeps its total", () => {
+  const f = new Feeding(breeds, '{"breed":1,"points":2,"eaten":{"apple":3,"donut":4,"meat":3},"pops":1}');
+  f.feed("boba");
+  expect([f.totalEaten, f.eaten.donut, f.eaten.boba, f.eaten.wing]).toEqual([11, 4, 1, 0]);
 });
 
 describe("breeds", () => {

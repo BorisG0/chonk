@@ -8,17 +8,17 @@
 <link rel="stylesheet" href="./src/style.css">
 </head>
 <body>
-<canvas id="game" aria-label="Drag food to the dog"></canvas>
+<canvas id="game" aria-label="Click food or drag it to the dog"></canvas>
 <header id="hud">
   <div class="stat main">
     <strong id="dogName"></strong>
     <div class="bar"><i id="fill"></i></div>
     <span class="label" id="stage"></span>
   </div>
-  <div class="stat">
+  <div class="stat food">
     <span class="label">Food eaten</span>
     <strong id="eaten">0</strong>
-    <span class="label" id="foods"></span>
+    <div id="foods"></div>
   </div>
   <div class="stat">
     <span class="label">Popped</span>
