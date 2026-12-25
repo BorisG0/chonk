@@ -10,4 +10,4 @@ Play it at https://borisg0.github.io/chonk/. Every push to `main` is tested and 
 - `bun test`: run the tests
 - `bun run build`: static site in `dist/`
 
-To add a dog, add a breed to `BREEDS` in `src/dog.ts`.
+To add a dog, add a breed to `BREEDS` in `src/dog.ts`. While `bun run dev` is running, http://localhost:3001/dogs shows every breed at every fatness.

@@ -16,6 +16,7 @@ button:focus-visible { outline: 3px solid #3a2430; outline-offset: 3px; }
   .stat { padding: 7px 10px; }
   .main { flex: 1; width: auto; }
   .stat strong { font-size: 19px; }
+  #dogName { font-size: 15px; line-height: 23px; }
   .label { font-size: 12px; }
   #foods { display: none; }
 }

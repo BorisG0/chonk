@@ -62,9 +62,18 @@ export const sfx = {
     for (let i = 0; i < 3; i++) noise(0.09, (1500 - i * 200) * p, 1.6, i * 0.14);
     tone("sine", [320 * p, 130 * p, 260 * p], 0.2, 0.5, 0.46);
   },
-  yip() {
-    tone("sawtooth", [620, 1150, 700], 0.11, 0.16);
-    tone("sawtooth", [680, 1250, 720], 0.12, 0.16, 0.17);
+  /** Two barks, deeper for bigger dogs. Pugs snort instead. */
+  yip(pitch: number, snorts = false) {
+    if (snorts) {
+      for (let i = 0; i < 3; i++) {
+        noise(0.13, 380 + i * 60, 2.2, i * 0.17);
+        tone("sawtooth", [95, 70, 110], 0.12, 0.2, i * 0.17);
+      }
+      return;
+    }
+    const slow = 1 / Math.sqrt(pitch);
+    tone("sawtooth", [620 * pitch, 1150 * pitch, 700 * pitch], 0.11 * slow, 0.16);
+    tone("sawtooth", [680 * pitch, 1250 * pitch, 720 * pitch], 0.12 * slow, 0.16, 0.17 * slow);
   },
   land: () => tone("sine", [190, 70], 0.16, 0.6),
   inflate: () => tone("triangle", [140, 260, 900], 1.05, 0.4),

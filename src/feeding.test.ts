@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import type { Breed } from "./dog";
+import { BREEDS, shape, type Breed } from "./dog";
 import { Feeding } from "./feeding";
 
-const dog = (name: string): Breed => ({ name, startKg: 1, kgPerPoint: 0.5, capacity: 4, coat: "", shade: "", belly: "" });
+const dog = (name: string): Breed => ({ ...BREEDS[0]!, name, startKg: 1, kgPerPoint: 0.5, capacity: 4 });
 const breeds = [dog("Small"), dog("Big")];
 
 describe("Feeding", () => {
@@ -43,5 +43,18 @@ describe("Feeding", () => {
     f.feed("donut");
     const again = new Feeding(breeds, f.serialize());
     expect([again.breed.name, again.fullness, again.pops, again.totalEaten]).toEqual(["Big", 0.5, 1, 1]);
+  });
+});
+
+describe("breeds", () => {
+  test("each one ends up heavier than the last", () => {
+    const full = BREEDS.map((b) => b.startKg + b.capacity * b.kgPerPoint);
+    expect(full).toEqual([...full].sort((a, b) => a - b));
+  });
+
+  test.each(BREEDS.map((b) => [b.name, b] as const))("%s fits on a narrow screen when full", (_, b) => {
+    const s = shape(b, 1, 0);
+    expect((s.right - s.left) * b.size).toBeLessThan(520); // the game scales 520 units to the screen width
+    expect(-s.top * b.size).toBeLessThan(380); // leaves room for the weight and stats
   });
 });

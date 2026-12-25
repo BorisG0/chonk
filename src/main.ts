@@ -20,13 +20,15 @@ interface Food {
 }
 interface Bit {
   x: number; y: number; vx: number; vy: number;
-  spin: number; size: number; color: string; life: number; drag: number;
+  spin: number; size: number; color: string; life: number; drag: number; round?: boolean;
 }
+interface Word { text: string; x: number; y: number; tilt: number; color: string; life: number }
 
-let W = 0, H = 0, S = 1, groundY = 0, dogX = 0;
+let W = 0, H = 0, S = 1, groundY = 0;
 let time = 0;
 let foods: Food[] = [];
 let bits: Bit[] = [];
+let words: Word[] = [];
 const respawns: number[] = [];
 
 const SAVE_KEY = "chonk";
@@ -53,23 +55,29 @@ function resize() {
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   S = Math.min(W / 520, H / 640, 1.5);
   groundY = H * 0.74;
-  dogX = W / 2 - 24 * S;
   const n = W < 600 ? 6 : 9;
   foods = Array.from({ length: n }, (_, i) => foods[i] ?? newFood());
   for (const f of foods) if (f.held === null && !f.flying) place(f);
 }
 
-/** One generous oval around the dog: drop food anywhere in it to feed. */
+/** Screen pixels per dog unit. */
+const scale = () => S * breed.size;
+
+/** One generous oval around the dog, sized for when it is full: drop food anywhere in it to feed. */
 function nearDog(x: number, y: number) {
-  const dx = (x - W / 2) / (215 * S);
-  const dy = (y - (groundY - 150 * S)) / (225 * S);
+  const full = shape(breed, 1, 0);
+  const high = -full.top * scale();
+  const dx = (x - W / 2) / (((full.right - full.left) / 2) * scale() + 45 * S);
+  const dy = (y - (groundY - high / 2)) / (high / 2 + 70 * S);
   return dx * dx + dy * dy < 1;
 }
 
 /** Keeps new food clear of the weight label at any fatness. */
 function nearWeight(x: number, y: number) {
-  return Math.abs(x - W / 2) < 48 + 85 * Math.max(S, 0.65) && y > groundY - 450 * S && y < groundY;
+  const highest = groundY + shape(breed, 1, 1).top * scale() - 100 * S;
+  return Math.abs(x - W / 2) < 48 + 85 * Math.max(S, 0.65) && y > highest && y < groundY;
 }
+const blocked = (x: number, y: number) => nearDog(x, y) || nearWeight(x, y);
 
 function newFood(): Food {
   return { kind: KINDS[Math.floor(Math.random() * KINDS.length)]!, x: 0, y: 0, homeX: 0, homeY: 0, held: null, flying: 0, age: 0 };
@@ -79,7 +87,7 @@ function place(f: Food) {
   let best = -1;
   for (let i = 0; i < 60; i++) {
     const x = rand(44, W - 44), y = rand(Math.min(150, H * 0.3), H - 44);
-    if (nearDog(x, y) || nearWeight(x, y)) continue;
+    if (blocked(x, y)) continue;
     let gap = 9999;
     for (const o of foods) if (o && o !== f) gap = Math.min(gap, Math.hypot(o.x - x, o.y - y));
     if (gap > best) { best = gap; f.x = f.homeX = x; f.y = f.homeY = y; }
@@ -88,9 +96,15 @@ function place(f: Food) {
   f.age = 0;
 }
 
+/** Where the dog's origin goes so that it stays centred as it grows. */
+function dogX() {
+  const d = shape(breed, fat, puff);
+  return W / 2 - ((d.left + d.right) / 2) * scale();
+}
+
 function mouthAt() {
-  const m = shape(fat, puff);
-  return { x: dogX + m.mouthX * S, y: groundY + dropY + m.mouthY * S };
+  const d = shape(breed, fat, puff);
+  return { x: dogX() + d.mouthX * scale(), y: groundY + dropY + d.mouthY * scale() };
 }
 
 // ---------- input ----------
@@ -162,7 +176,21 @@ function eat(f: Food) {
   const m = mouthAt();
   for (let i = 0; i < 10; i++) addBit(m.x, m.y, 170, FOOD[f.kind].crumbs, rand(3, 6), 0.7);
   if (feeding.fullness >= 1 && phase === "eat") setPhase("inflate");
+  if (breed.doge) sayWow(f.kind);
   updateHud();
+}
+
+function sayWow(kind: FoodKind) {
+  const lines = [`such ${kind}`, `very ${kind}`, `much ${kind}`, "wow", "so round", feeding.fullness > 0.6 ? "very chonk" : "much hungry"];
+  const side = (words.at(-1)?.x ?? W) < W / 2 ? 1 : -1; // take turns so they don't pile up
+  words.push({
+    text: lines[Math.floor(Math.random() * lines.length)]!,
+    x: clamp(W / 2 + side * rand(190, 250) * S, 75, W - 75),
+    y: groundY - rand(150, 330) * S,
+    tilt: rand(-0.2, 0.2),
+    color: ["#d6336c", "#1864ab", "#5f3dc4", "#a61e1e", "#0b6e4f"][Math.floor(Math.random() * 5)]!,
+    life: 1.8,
+  });
 }
 
 function pop() {
@@ -171,9 +199,16 @@ function pop() {
   save();
   shake = calm ? 0 : 1;
   sfx.pop();
-  const y = groundY - 130 * S;
+  const d = shape(breed, 1, 1);
+  const y = groundY + d.by * scale();
+  const wide = d.rx * 0.6 * scale();
   const colors = ["#e8505b", "#ffd84d", "#3f8fd0", "#f58fb4", "#5da345", "#fffaf0", breed.coat];
-  for (let i = 0; i < (calm ? 70 : 190); i++) addBit(W / 2 + rand(-60, 60) * S, y + rand(-60, 60) * S, 900 * Math.max(S, 0.7), colors, rand(7, 14), rand(1.8, 3.2));
+  for (let i = 0; i < (calm ? 70 : 190); i++) addBit(W / 2 + rand(-wide, wide), y + rand(-60, 60) * S, 900 * Math.max(S, 0.7), colors, rand(7, 14), rand(1.8, 3.2));
+  // The dalmatian's spots come off
+  if (breed.spots) for (let i = 0; i < 45; i++) {
+    addBit(W / 2 + rand(-wide, wide), y + rand(-60, 60) * S, 800 * Math.max(S, 0.7), ["#33292e"], rand(12, 28) * Math.max(S, 0.7), rand(2, 3.2));
+    bits.at(-1)!.round = true;
+  }
   updateHud();
 }
 
@@ -187,6 +222,7 @@ function nextDog() {
   fat = puff = chew = squash = squashV = 0;
   dropY = -groundY - 40;
   dropV = 0;
+  for (const f of foods) if (f.held === null && !f.flying && blocked(f.x, f.y)) place(f);
   setPhase("drop");
   updateHud();
 }
@@ -220,7 +256,7 @@ function update(dt: number) {
       dropY = 0;
       squashV += 5;
       sfx.land();
-      sfx.yip();
+      sfx.yip(breed.voice, breed.snorts);
       setPhase(feeding.fullness >= 1 ? "inflate" : "eat"); // a save can be full already
     }
   } else if (phase === "inflate") {
@@ -247,9 +283,13 @@ function update(dt: number) {
     place(f);
   }
 
+  for (const w of words) { w.life -= dt; w.y -= 26 * dt; }
+  words = words.filter((w) => w.life > 0);
+
   // Watch the food being dragged, and open wide when it comes close.
   const target = foods.find((f) => f.held !== null || f.flying);
   let wantMouth = 0, lx = Math.sin(time * 0.7) * 0.5, ly = 0.1;
+  if (breed.doge) lx = -0.95; // side-eye
   if (target) {
     const dx = target.x - m.x, dy = target.y - m.y, d = Math.hypot(dx, dy) || 1;
     lx = dx / d;
@@ -275,7 +315,7 @@ function update(dt: number) {
 
 /** White label centred just above the ears, rising as the dog grows. */
 function drawWeight(text: string) {
-  const s = shape(fat, puff);
+  const s = shape(breed, fat, puff);
   const size = Math.max(26, 40 * S);
   c.font = `800 ${size}px ui-rounded, Nunito, "Trebuchet MS", system-ui, sans-serif`;
   c.textAlign = "center";
@@ -284,7 +324,7 @@ function drawWeight(text: string) {
   c.lineWidth = size * 0.2;
   c.strokeStyle = "#3a2430";
   c.fillStyle = "#fff";
-  const y = groundY + dropY + (s.hy - s.r * 1.85 - 22) * S;
+  const y = groundY + dropY + s.top * scale() - 22 * S;
   c.strokeText(text, W / 2, y);
   c.fillText(text, W / 2, y);
 }
@@ -312,19 +352,20 @@ function draw() {
   c.stroke();
 
   if (phase !== "gone") {
-    const s = shape(fat, puff);
+    const s = shape(breed, fat, puff);
+    const k = scale();
     const high = clamp(1 + dropY / 500, 0.2, 1);
     c.fillStyle = `rgba(58,36,48,${0.25 * high})`;
     c.beginPath();
-    c.ellipse(dogX, groundY + 2, s.rx * S * high, 13 * S * high, 0, 0, Math.PI * 2);
+    c.ellipse(dogX(), groundY + 2, s.rx * k * high, 13 * S * high, 0, 0, Math.PI * 2);
     c.fill();
 
-    // Chihuahuas never stop trembling. Worse when about to pop.
-    const amp = calm ? 0 : phase === "inflate" ? 1 + puff * 4 : 0.9;
+    // Chihuahuas never stop trembling. Everyone does when about to pop.
+    const amp = calm ? 0 : phase === "inflate" ? 1 + puff * 4 : breed.trembles ? 0.9 : 0;
     const breathe = Math.sin(time * 3) * 0.008;
     c.save();
-    c.translate(dogX + Math.sin(time * 70) * amp * S, groundY + dropY);
-    c.scale(S * (1 + squash + breathe), S * (1 - squash - breathe));
+    c.translate(dogX() + Math.sin(time * 70) * amp * S, groundY + dropY);
+    c.scale(k * (1 + squash + breathe), k * (1 - squash - breathe));
     drawDog(c, breed, {
       fat, puff, mouth, lookX, lookY, time,
       blink: phase === "eat" && time % 3.4 < 0.12,
@@ -355,6 +396,18 @@ function draw() {
   const shown = phase === "gone" || fat > 0.995 ? 1 : fat;
   if (phase !== "gone") drawWeight(`${feeding.weight(shown).toFixed(1)} kg`);
 
+  for (const w of words) {
+    c.save();
+    c.globalAlpha = Math.min(1, w.life * 2);
+    c.translate(w.x, w.y);
+    c.rotate(w.tilt);
+    c.font = `700 ${Math.max(20, 27 * S)}px "Comic Sans MS", "Comic Neue", "Chalkboard SE", ui-rounded, Nunito, Ubuntu, system-ui, sans-serif`;
+    c.textAlign = "center";
+    c.fillStyle = w.color;
+    c.fillText(w.text, 0, 0);
+    c.restore();
+  }
+
   for (const b of bits) {
     c.save();
     c.globalAlpha = Math.min(1, b.life * 3);
@@ -362,7 +415,11 @@ function draw() {
     c.rotate(b.spin);
     c.scale(1, Math.cos(b.spin * 1.7));
     c.fillStyle = b.color;
-    c.fillRect(-b.size / 2, -b.size / 3, b.size, b.size * 0.66);
+    if (b.round) {
+      c.beginPath();
+      c.arc(0, 0, b.size / 2, 0, Math.PI * 2);
+      c.fill();
+    } else c.fillRect(-b.size / 2, -b.size / 3, b.size, b.size * 0.66);
     c.restore();
   }
   c.restore();
