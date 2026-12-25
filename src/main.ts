@@ -24,7 +24,6 @@ interface Bit {
 }
 
 let W = 0, H = 0, S = 1, groundY = 0, dogX = 0;
-let playing = false;
 let time = 0;
 let foods: Food[] = [];
 let bits: Bit[] = [];
@@ -67,6 +66,11 @@ function nearDog(x: number, y: number) {
   return dx * dx + dy * dy < 1;
 }
 
+/** Keeps new food clear of the weight label at any fatness. */
+function nearWeight(x: number, y: number) {
+  return Math.abs(x - W / 2) < 48 + 85 * Math.max(S, 0.65) && y > groundY - 450 * S && y < groundY;
+}
+
 function newFood(): Food {
   return { kind: KINDS[Math.floor(Math.random() * KINDS.length)]!, x: 0, y: 0, homeX: 0, homeY: 0, held: null, flying: 0, age: 0 };
 }
@@ -75,7 +79,7 @@ function place(f: Food) {
   let best = -1;
   for (let i = 0; i < 60; i++) {
     const x = rand(44, W - 44), y = rand(Math.min(150, H * 0.3), H - 44);
-    if (nearDog(x, y)) continue;
+    if (nearDog(x, y) || nearWeight(x, y)) continue;
     let gap = 9999;
     for (const o of foods) if (o && o !== f) gap = Math.min(gap, Math.hypot(o.x - x, o.y - y));
     if (gap > best) { best = gap; f.x = f.homeX = x; f.y = f.homeY = y; }
@@ -91,7 +95,6 @@ function mouthAt() {
 
 // ---------- input ----------
 canvas.addEventListener("pointerdown", (e) => {
-  if (!playing) return;
   let hit: Food | null = null, best = 52;
   for (const f of foods) {
     const d = Math.hypot(f.x - e.clientX, f.y - e.clientY);
@@ -109,7 +112,7 @@ addEventListener("pointermove", (e) => {
   const f = foods.find((f) => f.held === e.pointerId);
   if (!f) {
     if (e.pointerType === "mouse") {
-      const over = playing && foods.some((f) => !f.flying && Math.hypot(f.x - e.clientX, f.y - e.clientY) < 52);
+      const over = foods.some((f) => !f.flying && Math.hypot(f.x - e.clientX, f.y - e.clientY) < 52);
       canvas.style.cursor = over ? "grab" : "";
     }
     return;
@@ -210,7 +213,7 @@ function update(dt: number) {
   squashV += (-squash * 260 - squashV * 9) * dt;
   squash += squashV * dt;
 
-  if (phase === "drop" && playing) {
+  if (phase === "drop") {
     dropV += 3200 * dt;
     dropY += dropV * dt;
     if (dropY >= 0) {
@@ -270,6 +273,22 @@ function update(dt: number) {
   bits = bits.filter((b) => b.life > 0 && b.y < H + 30);
 }
 
+/** White label centred just above the ears, rising as the dog grows. */
+function drawWeight(text: string) {
+  const s = shape(fat, puff);
+  const size = Math.max(26, 40 * S);
+  c.font = `800 ${size}px ui-rounded, Nunito, "Trebuchet MS", system-ui, sans-serif`;
+  c.textAlign = "center";
+  c.textBaseline = "alphabetic";
+  c.lineJoin = "round";
+  c.lineWidth = size * 0.2;
+  c.strokeStyle = "#3a2430";
+  c.fillStyle = "#fff";
+  const y = groundY + dropY + (s.hy - s.r * 1.85 - 22) * S;
+  c.strokeText(text, W / 2, y);
+  c.fillText(text, W / 2, y);
+}
+
 function draw() {
   c.save();
   if (shake) c.translate(rand(-9, 9) * shake, rand(-9, 9) * shake);
@@ -315,7 +334,7 @@ function draw() {
   }
 
   const size = clamp(S, 0.72, 1.1);
-  for (const f of playing ? foods : []) {
+  for (const f of foods) {
     const grow = Math.min(1, f.age / 0.22);
     const pop = grow < 1 ? grow * (1 + Math.sin(grow * Math.PI) * 0.3) : 1;
     const k = size * pop * (f.held !== null ? 1.18 : 1) * (f.flying ? 1 - f.flying * 0.5 : 1);
@@ -332,6 +351,9 @@ function draw() {
     drawFood(c, f.kind);
     c.restore();
   }
+  // Weight counts up smoothly along with the belly
+  const shown = phase === "gone" || fat > 0.995 ? 1 : fat;
+  if (phase !== "gone") drawWeight(`${feeding.weight(shown).toFixed(1)} kg`);
 
   for (const b of bits) {
     c.save();
@@ -345,9 +367,6 @@ function draw() {
   }
   c.restore();
 
-  // Weight counts up smoothly along with the belly
-  const shown = phase === "gone" ? 1 : fat > 0.995 ? 1 : fat;
-  if (phase !== "gone") $("weight").textContent = `${feeding.weight(shown).toFixed(1)} kg`;
   $("fill").style.width = `${shown * 100}%`;
 }
 
@@ -361,14 +380,9 @@ function frame(now: number) {
   requestAnimationFrame(frame);
 }
 
-$("play").addEventListener("click", () => {
-  unlockAudio();
-  $("start").hidden = true;
-  playing = true;
-  dropY = -groundY - 40;
-  dropV = 0;
-  setPhase("drop");
-});
+// Browsers only allow sound after a first click or tap.
+for (const type of ["pointerdown", "pointerup", "keydown"]) addEventListener(type, unlockAudio, { capture: true });
+
 let muted = false;
 $("mute").addEventListener("click", () => {
   muted = !muted;
@@ -379,5 +393,6 @@ $("mute").addEventListener("click", () => {
 
 addEventListener("resize", resize);
 resize();
+dropY = -groundY - 40;
 updateHud();
 requestAnimationFrame(frame);
