@@ -1,0 +1,383 @@
+import { setMuted, sfx, unlockAudio } from "./audio";
+import { BREEDS, drawDog, shape } from "./dog";
+import { Feeding } from "./feeding";
+import { drawFood, FOOD, KINDS, type FoodKind } from "./food";
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const canvas = $<HTMLCanvasElement>("game");
+const c = canvas.getContext("2d")!;
+const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+const rand = (a: number, b: number) => a + Math.random() * (b - a);
+
+interface Food {
+  kind: FoodKind;
+  x: number; y: number;
+  homeX: number; homeY: number; // where it goes back to if it can't be eaten
+  held: number | null; // pointer id
+  flying: number; // 0 = no, otherwise progress towards the mouth
+  age: number;
+}
+interface Bit {
+  x: number; y: number; vx: number; vy: number;
+  spin: number; size: number; color: string; life: number; drag: number;
+}
+
+let W = 0, H = 0, S = 1, groundY = 0, dogX = 0;
+let playing = false;
+let time = 0;
+let foods: Food[] = [];
+let bits: Bit[] = [];
+const respawns: number[] = [];
+
+const SAVE_KEY = "chonk";
+const feeding = new Feeding(BREEDS, localStorage.getItem(SAVE_KEY));
+const save = () => localStorage.setItem(SAVE_KEY, feeding.serialize());
+
+// "drop" -> "eat" -> "inflate" -> "gone" -> next dog drops
+let phase: "drop" | "eat" | "inflate" | "gone" = "drop";
+let phaseT = 0;
+let breed = feeding.breed; // stays the popped dog until the next one drops in
+let fat = feeding.fullness, puff = 0, mouth = 0, chew = 0;
+let squash = 0, squashV = 0; // jelly spring
+let dropY = 0, dropV = 0;
+let lookX = 0, lookY = 0;
+let shake = 0;
+
+// ---------- layout ----------
+function resize() {
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  W = innerWidth;
+  H = innerHeight;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  S = Math.min(W / 520, H / 640, 1.5);
+  groundY = H * 0.74;
+  dogX = W / 2 - 24 * S;
+  const n = W < 600 ? 6 : 9;
+  foods = Array.from({ length: n }, (_, i) => foods[i] ?? newFood());
+  for (const f of foods) if (f.held === null && !f.flying) place(f);
+}
+
+/** One generous oval around the dog: drop food anywhere in it to feed. */
+function nearDog(x: number, y: number) {
+  const dx = (x - W / 2) / (215 * S);
+  const dy = (y - (groundY - 150 * S)) / (225 * S);
+  return dx * dx + dy * dy < 1;
+}
+
+function newFood(): Food {
+  return { kind: KINDS[Math.floor(Math.random() * KINDS.length)]!, x: 0, y: 0, homeX: 0, homeY: 0, held: null, flying: 0, age: 0 };
+}
+
+function place(f: Food) {
+  let best = -1;
+  for (let i = 0; i < 60; i++) {
+    const x = rand(44, W - 44), y = rand(Math.min(150, H * 0.3), H - 44);
+    if (nearDog(x, y)) continue;
+    let gap = 9999;
+    for (const o of foods) if (o && o !== f) gap = Math.min(gap, Math.hypot(o.x - x, o.y - y));
+    if (gap > best) { best = gap; f.x = f.homeX = x; f.y = f.homeY = y; }
+    if (gap > 110) break;
+  }
+  f.age = 0;
+}
+
+function mouthAt() {
+  const m = shape(fat, puff);
+  return { x: dogX + m.mouthX * S, y: groundY + dropY + m.mouthY * S };
+}
+
+// ---------- input ----------
+canvas.addEventListener("pointerdown", (e) => {
+  if (!playing) return;
+  let hit: Food | null = null, best = 52;
+  for (const f of foods) {
+    const d = Math.hypot(f.x - e.clientX, f.y - e.clientY);
+    if (f.held === null && !f.flying && d < best) { best = d; hit = f; }
+  }
+  if (!hit) return;
+  hit.held = e.pointerId;
+  hit.homeX = hit.x;
+  hit.homeY = hit.y;
+  hit.x = e.clientX;
+  hit.y = e.clientY;
+  sfx.pick();
+});
+addEventListener("pointermove", (e) => {
+  const f = foods.find((f) => f.held === e.pointerId);
+  if (!f) {
+    if (e.pointerType === "mouse") {
+      const over = playing && foods.some((f) => !f.flying && Math.hypot(f.x - e.clientX, f.y - e.clientY) < 52);
+      canvas.style.cursor = over ? "grab" : "";
+    }
+    return;
+  }
+  canvas.style.cursor = "grabbing";
+  f.x = clamp(e.clientX, 10, W - 10);
+  f.y = clamp(e.clientY, 10, H - 10);
+  const m = mouthAt();
+  if (phase === "eat" && Math.hypot(f.x - m.x, f.y - m.y) < 34 * S + 14) feed(f);
+});
+function release(e: PointerEvent) {
+  const f = foods.find((f) => f.held === e.pointerId);
+  if (!f) return;
+  if (e.type === "pointerup") {
+    f.x = clamp(e.clientX, 10, W - 10);
+    f.y = clamp(e.clientY, 10, H - 10);
+  }
+  f.held = null;
+  canvas.style.cursor = "";
+  if (!nearDog(f.x, f.y)) {
+    f.y = Math.max(f.y, Math.min(150, H * 0.3)); // never hide food under the stats
+  } else if (phase === "eat") feed(f);
+  else { f.x = f.homeX; f.y = f.homeY; f.age = 0; }
+}
+addEventListener("pointerup", release);
+addEventListener("pointercancel", release);
+
+function feed(f: Food) {
+  f.held = null;
+  f.flying = 0.001;
+  f.homeX = f.x;
+  f.homeY = f.y;
+  canvas.style.cursor = "";
+}
+
+// ---------- game events ----------
+function setPhase(p: typeof phase) { phase = p; phaseT = 0; }
+
+function eat(f: Food) {
+  foods.splice(foods.indexOf(f), 1);
+  respawns.push(0.45);
+  feeding.feed(f.kind);
+  save();
+  chew = 0.45;
+  squashV += 3.2;
+  sfx.chomp(feeding.fullness);
+  const m = mouthAt();
+  for (let i = 0; i < 10; i++) addBit(m.x, m.y, 170, FOOD[f.kind].crumbs, rand(3, 6), 0.7);
+  if (feeding.fullness >= 1 && phase === "eat") setPhase("inflate");
+  updateHud();
+}
+
+function pop() {
+  setPhase("gone");
+  feeding.pop();
+  save();
+  shake = calm ? 0 : 1;
+  sfx.pop();
+  const y = groundY - 130 * S;
+  const colors = ["#e8505b", "#ffd84d", "#3f8fd0", "#f58fb4", "#5da345", "#fffaf0", breed.coat];
+  for (let i = 0; i < (calm ? 70 : 190); i++) addBit(W / 2 + rand(-60, 60) * S, y + rand(-60, 60) * S, 900 * Math.max(S, 0.7), colors, rand(7, 14), rand(1.8, 3.2));
+  updateHud();
+}
+
+function addBit(x: number, y: number, speed: number, colors: string[], size: number, life: number) {
+  const a = rand(0, Math.PI * 2), v = speed * Math.sqrt(Math.random());
+  bits.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - speed * 0.35, spin: rand(0, 6), size, color: colors[Math.floor(Math.random() * colors.length)]!, life, drag: rand(1.2, 2.4) });
+}
+
+function nextDog() {
+  breed = feeding.breed;
+  fat = puff = chew = squash = squashV = 0;
+  dropY = -groundY - 40;
+  dropV = 0;
+  setPhase("drop");
+  updateHud();
+}
+
+// ---------- stats ----------
+const STAGES = ["Skinny", "Healthy-ish", "Chubby", "Chonky", "Mega chonk"];
+function updateHud() {
+  const full = phase === "gone" ? 1 : feeding.fullness;
+  $("dogName").textContent = breed.name;
+  $("eaten").textContent = String(feeding.totalEaten);
+  $("foods").textContent = KINDS.map((k) => `${FOOD[k].icon} ${feeding.eaten[k]}`).join("  ");
+  $("pops").textContent = String(feeding.pops);
+  $("stage").textContent = full >= 1 ? "Uh oh…" : STAGES[Math.floor(full * STAGES.length)]!;
+}
+
+// ---------- loop ----------
+function update(dt: number) {
+  time += dt;
+  phaseT += dt;
+  const full = phase === "gone" ? 1 : feeding.fullness;
+  fat += (full - fat) * Math.min(1, dt * 7);
+  chew = Math.max(0, chew - dt);
+  shake = Math.max(0, shake - dt * 3);
+  squashV += (-squash * 260 - squashV * 9) * dt;
+  squash += squashV * dt;
+
+  if (phase === "drop" && playing) {
+    dropV += 3200 * dt;
+    dropY += dropV * dt;
+    if (dropY >= 0) {
+      dropY = 0;
+      squashV += 5;
+      sfx.land();
+      sfx.yip();
+      setPhase(feeding.fullness >= 1 ? "inflate" : "eat"); // a save can be full already
+    }
+  } else if (phase === "inflate") {
+    // Swell, hold for a beat, pop.
+    puff = Math.min(1, Math.max(0, phaseT - 0.5) / 0.95) ** 2;
+    if (phaseT - dt < 0.5 && phaseT >= 0.5) sfx.inflate();
+    if (phaseT > 1.75) pop();
+  } else if (phase === "gone" && phaseT > 1.1) nextDog();
+
+  const m = mouthAt();
+  for (const f of [...foods]) {
+    f.age += dt;
+    if (!f.flying) continue;
+    f.flying = Math.min(1, f.flying + dt / 0.16);
+    f.x = f.homeX + (m.x - f.homeX) * f.flying;
+    f.y = f.homeY + (m.y - f.homeY) * f.flying;
+    if (f.flying >= 1) eat(f);
+  }
+  for (let i = respawns.length - 1; i >= 0; i--) {
+    if ((respawns[i]! -= dt) > 0) continue;
+    respawns.splice(i, 1);
+    const f = newFood();
+    foods.push(f);
+    place(f);
+  }
+
+  // Watch the food being dragged, and open wide when it comes close.
+  const target = foods.find((f) => f.held !== null || f.flying);
+  let wantMouth = 0, lx = Math.sin(time * 0.7) * 0.5, ly = 0.1;
+  if (target) {
+    const dx = target.x - m.x, dy = target.y - m.y, d = Math.hypot(dx, dy) || 1;
+    lx = dx / d;
+    ly = dy / d;
+    wantMouth = clamp(1.5 - d / (230 * S), 0, 1);
+  }
+  if (chew > 0) wantMouth = Math.abs(Math.sin(chew * 22)) * 0.6;
+  if (phase === "inflate") wantMouth = 0;
+  mouth += (wantMouth - mouth) * Math.min(1, dt * 22);
+  lookX += (lx - lookX) * Math.min(1, dt * 12);
+  lookY += (ly - lookY) * Math.min(1, dt * 12);
+
+  for (const b of bits) {
+    b.life -= dt;
+    b.vx -= b.vx * b.drag * dt;
+    b.vy += (900 - b.vy * b.drag) * dt;
+    b.x += b.vx * dt;
+    b.y += b.vy * dt;
+    b.spin += dt * 9;
+  }
+  bits = bits.filter((b) => b.life > 0 && b.y < H + 30);
+}
+
+function draw() {
+  c.save();
+  if (shake) c.translate(rand(-9, 9) * shake, rand(-9, 9) * shake);
+  c.fillStyle = "#a9dcd3";
+  c.fillRect(-20, -20, W + 40, H + 40);
+  const floor = groundY - 34 * S;
+  c.fillStyle = "#f2c48d";
+  c.fillRect(-20, floor, W + 40, H - floor + 40);
+  c.fillStyle = "#fffaf0";
+  c.fillRect(-20, floor - 12, W + 40, 12);
+
+  // Rug
+  c.fillStyle = "#d9705a";
+  c.beginPath();
+  c.ellipse(W / 2, groundY + 4 * S, 210 * S, 36 * S, 0, 0, Math.PI * 2);
+  c.fill();
+  c.strokeStyle = "#f7dfbd";
+  c.lineWidth = 4 * S;
+  c.beginPath();
+  c.ellipse(W / 2, groundY + 4 * S, 192 * S, 29 * S, 0, 0, Math.PI * 2);
+  c.stroke();
+
+  if (phase !== "gone") {
+    const s = shape(fat, puff);
+    const high = clamp(1 + dropY / 500, 0.2, 1);
+    c.fillStyle = `rgba(58,36,48,${0.25 * high})`;
+    c.beginPath();
+    c.ellipse(dogX, groundY + 2, s.rx * S * high, 13 * S * high, 0, 0, Math.PI * 2);
+    c.fill();
+
+    // Chihuahuas never stop trembling. Worse when about to pop.
+    const amp = calm ? 0 : phase === "inflate" ? 1 + puff * 4 : 0.9;
+    const breathe = Math.sin(time * 3) * 0.008;
+    c.save();
+    c.translate(dogX + Math.sin(time * 70) * amp * S, groundY + dropY);
+    c.scale(S * (1 + squash + breathe), S * (1 - squash - breathe));
+    drawDog(c, breed, {
+      fat, puff, mouth, lookX, lookY, time,
+      blink: phase === "eat" && time % 3.4 < 0.12,
+      chewing: chew > 0,
+    });
+    c.restore();
+  }
+
+  const size = clamp(S, 0.72, 1.1);
+  for (const f of playing ? foods : []) {
+    const grow = Math.min(1, f.age / 0.22);
+    const pop = grow < 1 ? grow * (1 + Math.sin(grow * Math.PI) * 0.3) : 1;
+    const k = size * pop * (f.held !== null ? 1.18 : 1) * (f.flying ? 1 - f.flying * 0.5 : 1);
+    const bob = f.held !== null || f.flying ? 0 : Math.sin(time * 2 + f.homeX) * 3;
+    c.fillStyle = "rgba(58,36,48,.14)";
+    if (!f.flying) {
+      c.beginPath();
+      c.ellipse(f.x, f.y + 38 * k, 24 * k, 5 * k, 0, 0, Math.PI * 2);
+      c.fill();
+    }
+    c.save();
+    c.translate(f.x, f.y + bob);
+    c.scale(k, k);
+    drawFood(c, f.kind);
+    c.restore();
+  }
+
+  for (const b of bits) {
+    c.save();
+    c.globalAlpha = Math.min(1, b.life * 3);
+    c.translate(b.x, b.y);
+    c.rotate(b.spin);
+    c.scale(1, Math.cos(b.spin * 1.7));
+    c.fillStyle = b.color;
+    c.fillRect(-b.size / 2, -b.size / 3, b.size, b.size * 0.66);
+    c.restore();
+  }
+  c.restore();
+
+  // Weight counts up smoothly along with the belly
+  const shown = phase === "gone" ? 1 : fat > 0.995 ? 1 : fat;
+  if (phase !== "gone") $("weight").textContent = `${feeding.weight(shown).toFixed(1)} kg`;
+  $("fill").style.width = `${shown * 100}%`;
+}
+
+let last = performance.now();
+function frame(now: number) {
+  // Small fixed-ish steps keep the springs stable on slow frames.
+  let dt = Math.min(0.1, (now - last) / 1000);
+  last = now;
+  while (dt > 0) { update(Math.min(dt, 1 / 60)); dt -= 1 / 60; }
+  draw();
+  requestAnimationFrame(frame);
+}
+
+$("play").addEventListener("click", () => {
+  unlockAudio();
+  $("start").hidden = true;
+  playing = true;
+  dropY = -groundY - 40;
+  dropV = 0;
+  setPhase("drop");
+});
+let muted = false;
+$("mute").addEventListener("click", () => {
+  muted = !muted;
+  setMuted(muted);
+  $("mute").textContent = muted ? "🔇" : "🔊";
+  $("mute").setAttribute("aria-pressed", String(muted));
+});
+
+addEventListener("resize", resize);
+resize();
+updateHud();
+requestAnimationFrame(frame);

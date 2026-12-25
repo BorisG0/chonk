@@ -1,0 +1,28 @@
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; }
+body { background: #a9dcd3; color: #3a2430; font: 600 14px/1.25 ui-rounded, "Nunito", "Trebuchet MS", system-ui, sans-serif; user-select: none; -webkit-user-select: none; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; }
+#hud { position: fixed; top: 12px; left: 12px; right: 68px; display: flex; gap: 8px; align-items: stretch; pointer-events: none; }
+.stat { background: #fffaf0; border-radius: 14px; padding: 8px 14px; display: flex; flex-direction: column; min-width: 0; }
+.main { width: 210px; }
+.stat strong { font-size: 24px; line-height: 1.2; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.label { font-size: 13px; white-space: nowrap; }
+.bar { height: 8px; border-radius: 4px; background: #ecdcc8; overflow: hidden; margin: 2px 0 4px; }
+.bar i { display: block; height: 100%; width: 0; background: #e8505b; border-radius: 4px; }
+button { font: inherit; color: inherit; border: 0; cursor: pointer; }
+button:focus-visible { outline: 3px solid #3a2430; outline-offset: 3px; }
+#mute { position: fixed; top: 12px; right: 12px; width: 48px; height: 48px; border-radius: 14px; background: #fffaf0; font-size: 20px; }
+#start { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding: 7vh 20px 0; text-align: center; gap: 10px; }
+#start[hidden] { display: none; }
+#start h1 { font-size: clamp(52px, 11vw, 92px); line-height: 1; }
+#start p { font-size: 18px; }
+#play { background: #e8505b; color: #fff; font-size: 20px; font-weight: 800; padding: 14px 28px; border-radius: 16px; margin-top: 6px; }
+#play:hover { background: #d63f4b; }
+@media (max-width: 560px) {
+  .stat { padding: 7px 10px; }
+  .main { flex: 1; width: auto; }
+  .stat strong { font-size: 19px; }
+  .label { font-size: 12px; }
+  #foods { display: none; }
+}
+body:has(#start:not([hidden])) #hud { visibility: hidden; }

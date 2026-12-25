@@ -1,0 +1,10 @@
+{
+  "name": "chonk",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun server.ts",
+    "test": "bun test",
+    "build": "rm -rf dist && bun build ./index.html --outdir dist --minify"
+  }
+}

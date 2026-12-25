@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Chonk</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./src/style.css">
+</head>
+<body>
+<canvas id="game" aria-label="Drag food to the dog"></canvas>
+<header id="hud">
+  <div class="stat main">
+    <span class="label" id="dogName"></span>
+    <strong id="weight"></strong>
+    <div class="bar"><i id="fill"></i></div>
+    <span class="label" id="stage"></span>
+  </div>
+  <div class="stat">
+    <span class="label">Food eaten</span>
+    <strong id="eaten">0</strong>
+    <span class="label" id="foods"></span>
+  </div>
+  <div class="stat">
+    <span class="label">Popped</span>
+    <strong id="pops">0</strong>
+  </div>
+</header>
+<button id="mute" aria-label="Mute sound" aria-pressed="false">🔊</button>
+<div id="start">
+  <h1>Chonk</h1>
+  <p>This dog is hungry. Drag food to it.</p>
+  <button id="play">Feed the dog</button>
+</div>
+<script type="module" src="./src/main.ts"></script>
+</body>
+</html>
